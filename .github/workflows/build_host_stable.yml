@@ -1,3 +1,4 @@
+# v29: CoreDevice-only, legacy WDA XCTest entry trimmed
 # 稳定构建工作流（只点 Run workflow 重跑，不再新增版本号工作流）
 # 关键：CPython 初始化在纯 C 桥 PyBridgeInit.c，Swift 保持薄层；编译前后双重断言
 name: Build iOS OneApp (stable, verified)
