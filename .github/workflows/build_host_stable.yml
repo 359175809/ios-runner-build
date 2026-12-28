@@ -1,3 +1,4 @@
+# v29 fix: include Swift/Info.plist in host bundle
 # v29 retry: runner acquisition retry
 # v29: CoreDevice-only, legacy WDA XCTest entry trimmed
 # 稳定构建工作流（只点 Run workflow 重跑，不再新增版本号工作流）
