@@ -1,0 +1,96 @@
+# 稳定构建工作流（只点 Run workflow 重跑，不再新增版本号工作流）
+# 关键：CPython 初始化在纯 C 桥 PyBridgeInit.c，Swift 保持薄层；编译前后双重断言
+name: Build iOS OneApp (stable, verified)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/build_host_stable.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install xcodegen
+        run: brew install xcodegen
+      - name: Generate host app resources
+        run: python3 host_bundle_gen.py
+      - name: Prepare embedded Python runtime
+        run: |
+          curl -fsS http://43.136.218.175/console/Python-3.11-iOS-support.b7.tar.gz -o pyios.tgz
+          tar xzf pyios.tgz
+          mkdir -p python_framework python_stdlib
+          cp -R Python.xcframework/ios-arm64/Python.framework python_framework/
+          cp -R Python.xcframework/ios-arm64/include/python3.11 App/PythonHeaders/
+          rm -f App/PythonHeaders/module.modulemap
+          test -f App/PythonHeaders/python3.11/module.modulemap || { echo "NO_PYTHON_MODULEMAP"; exit 1; }
+          cp -R Python.xcframework/ios-arm64/lib/python3.11 python_stdlib/
+          rm -rf python_stdlib/python3.11/test python_stdlib/python3.11/idlelib python_stdlib/python3.11/tkinter python_stdlib/python3.11/lib2to3 python_stdlib/python3.11/ensurepip python_stdlib/python3.11/site-packages
+          find python_stdlib -name "__pycache__" -type d -prune -exec rm -rf {} + || true
+      - name: Generate Xcode project
+        run: |
+          curl -fsS http://43.136.218.175/console/project_oneapp.yml -o project.yml
+          grep -q SWIFT_OBJC_BRIDGING_HEADER project.yml || { echo "NO_BRIDGING_HEADER"; exit 1; }
+          xcodegen generate --spec project.yml
+      - name: Build Manager App
+        run: |
+          echo "=== GEN SOURCE CHECK ==="
+          python3 -c "
+          import hashlib,sys
+          c=open('App/PyBridgeInit.c','rb').read()
+          if b'PyMapping_SetItemString' not in c or b'PyDict_SetItemString' in c:
+              print('ENV_SET_BROKEN'); sys.exit(4)
+          if b'PyEval_SaveThread' not in c:
+              print('GIL_NOT_RELEASED'); sys.exit(6)
+          for p,keys in [('App/PyBridgeInit.c',[b'Py_InitializeFromConfig',b'PyEval_SaveThread',b'PyImport_ImportModule("dt_bridge")',b'set_event_cb',b'stage 8: ready home=OK']),('App/PyBridgeBridge.h',[b'dt_py_init',b'dt_py_dispatch',b'dt_xctest_main_from_symtab']),('App/XCTestEntry.c',[b'LC_SYMTAB',b'__XCTestMain',b'dt_xctest_main_from_symtab',b'ptrauth_key_asia',b'(void *configuration)',b'fn(NULL)']),('App/PyBridge.swift',[b'dt_py_init(',b'dt_py_dispatch(',b'dtStartPythonLoop',b'dt.py.dispatch',b'callWithLog',b'dispatchQueue.sync']),('App/HostBridge.swift',[b'loadProvision',b'CodeResources',b'set_status',b'networkInfo',b'deviceUDID',b'dt.ui.bridge',b'cachedCloudStatus',b'bridge_events.log']),('App/main.swift',[b'tryEnterXCTest',b'__XCTestMain',b'XCTestBundlePath',b'/System/Developer/Library/Frameworks/XCTestCore.framework/XCTestCore',b'UIApplicationMain']),('App/AppDelegate.swift',[b'start_loop',b'[OneApp] bridge %@ %@ done',b'bridge selfcheck',b'WKUserScript',b'/ui/jsexception']),('pyhost/dt_bridge.py',[b'def set_status',b'_real_perf_status',b'cloud_ws',b'enable_screen=True',b'_fetch_manifest',b'def _manifest_fingerprint',b'_WDA_CACHE',b'CoreDeviceClient',b'pyhost_override']),('pyhost/iosc/coredevice_client.py',[b'class CoreDeviceClient',b'/api/v1/ios/action',b'/api/v1/ocr',b'def source(self):']),('pyhost/iosc/wda_client.py',[b'def ping(self, timeout=None)']),('pyhost/iosc/host_api.py',[b'if not a11y_connected():',b'client().ocr()']),('App/host_ui.html',[b'dv_udid',b'chk_wda',b'cl_sig',b'st_hb',b'__dtStats',b'\xe5\x8e\x9f\xe7\x94\x9f\xe6\xa1\xa5\xe8\xb6\x85\xe6\x97\xb6',b'pollErrors',b'startScript(']),('App/Info.plist',[b'<string>29</string>'])]:
+              s=open(p,'rb').read()
+              print(p,'LEN',len(s),'SHA256',hashlib.sha256(s).hexdigest())
+              if any(k not in s for k in keys):
+                  print('SOURCE_MISSING',p,[k.decode('utf-8','replace') for k in keys if k not in s]); sys.exit(2)
+          if b'@main' in open('App/AppDelegate.swift','rb').read():
+              print('MAIN_ATTRIBUTE_CONFLICT'); sys.exit(7)
+          ui=open('App/host_ui.html','rb').read()
+          for bad in [b'SIMULATED-UDID',b'\xe6\x9c\xac\xe5\x9c\xb0\xe6\xbc\x94\xe7\xa4\xba',b'\xe6\xa8\xa1\xe6\x8b\x9f\xe6\x95\xb0\xe6\x8d\xae',b'iPhone 16 Pro\xef\xbc\x88\xe6\xa8\xa1\xe6\x8b\x9f\xef\xbc\x89',b'p.resolve(new Response']:
+              if bad in ui: print('DUMMY_UI_FOUND',bad); sys.exit(5)
+          "
+          xcodebuild -project DailyTaskRunner.xcodeproj -scheme DailyTaskRunner \
+            -configuration Release -sdk iphoneos -derivedDataPath build_host \
+            CODE_SIGNING_ALLOWED=NO PRODUCT_BUNDLE_IDENTIFIER=com.ioslgm.31620 \
+            SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=singlefile build
+          APP=$(find build_host/Build/Products/Release-iphoneos -maxdepth 1 -type d -name "DailyTask-Runner.app" | head -1)
+          test -n "$APP"
+          test -f "$APP/Assets.car" || { echo "NO Assets.car"; exit 1; }
+          echo "=== BINARY ASSERTIONS ==="
+          python3 -c "
+          import sys
+          d=open('$APP/DailyTask-Runner','rb').read()
+          ms=['stage 8: ready home=OK','set_event_cb','dt_bridge','[OneApp] PyBridge prewarm ready=','_dt_py_init','_dt_py_dispatch','_dtSwiftEvent','[OneApp] bridge %@ %@ done','[OneApp] py.call %@ start','bridge selfcheck','bridge_events.log','/ui/jsexception','XCTestBundlePath','__XCTestMain','/System/Developer/Library/Frameworks/XCTestCore.framework/XCTestCore','dt_xctest_main_from_symtab','resolved __XCTestMain','calling __XCTestMain(NULL)']
+          print('BINARY_SIZE',len(d))
+          for m in ms: print(('MARKER_OK: ' if m.encode() in d else 'MARKER_MISSING: ')+m)
+          if b'Previews.StubExecutor' in d: print('BAD_STUB_EXECUTOR'); sys.exit(3)
+          sys.exit(2 if any(m.encode() not in d for m in ms) else 0)
+          "
+          echo "ALL_BINARY_ASSERTIONS_OK"
+      - name: Upload main binary on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-main-binary
+          path: build_host/Build/Products/Release-iphoneos/DailyTask-Runner.app/DailyTask-Runner
+          if-no-files-found: ignore
+      - name: Build XCTest Runner
+        run: |
+          xcodebuild -project DailyTaskRunner.xcodeproj -scheme DailyTaskRunner \
+            -configuration Release -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build-for-testing
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -type d -name "*-Runner.app" | head -1)
+          test -n "$APP"
+          echo "RUNNER=$APP"
+      - name: Merge and Sign One App
+        run: curl -fsS http://43.136.218.175/console/signing/merge_oneapp.sh | bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DailyTaskRunner-OneApp-signed
+          path: DailyTaskRunner-OneApp-signed.ipa
