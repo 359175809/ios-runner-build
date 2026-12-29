@@ -1,3 +1,4 @@
+# v30: background audio keep-alive (single App, avoid background suspend)
 # v29 fix: include Swift/Info.plist in host bundle
 # v29 retry: runner acquisition retry
 # v29: CoreDevice-only, legacy WDA XCTest entry trimmed
