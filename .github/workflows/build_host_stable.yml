@@ -71,7 +71,7 @@ jobs:
           python3 -c "
           import sys
           d=open('$APP/DailyTask-Runner','rb').read()
-          ms=['stage 8: ready home=OK','set_event_cb','dt_bridge','[OneApp] PyBridge prewarm ready=','_dt_py_init','_dt_py_dispatch','_dtSwiftEvent','[OneApp] bridge %@ %@ done','[OneApp] py.call %@ start','bridge selfcheck','bridge_events.log','/ui/jsexception','XCTestBundlePath','__XCTestMain','/System/Developer/Library/Frameworks/XCTestCore.framework/XCTestCore','dt_xctest_main_from_symtab','resolved __XCTestMain','calling __XCTestMain(NULL)','_dt_xctest_main_symbol','127.0.0.1:9096','as-node','OnDeviceRunner','ondevice-wda']
+          ms=['stage 8: ready home=OK','set_event_cb','dt_bridge','[OneApp] PyBridge prewarm ready=','_dt_py_init','_dt_py_dispatch','_dtSwiftEvent','[OneApp] bridge %@ %@ done','[OneApp] py.call %@ start','bridge selfcheck','bridge_events.log','/ui/jsexception','XCTestBundlePath','__XCTestMain','/System/Developer/Library/Frameworks/XCTestCore.framework/XCTestCore','dt_xctest_main_from_symtab','resolved __XCTestMain','calling __XCTestMain(NULL)','http://127.0.0.1:9096','/session/wda/ocr','8100 WDA proxy','OnDeviceRunner','ondevice-wda']
           print('BINARY_SIZE',len(d))
           for m in ms: print(('MARKER_OK: ' if m.encode() in d else 'MARKER_MISSING: ')+m)
           if b'Previews.StubExecutor' in d: print('BAD_STUB_EXECUTOR'); sys.exit(3)
