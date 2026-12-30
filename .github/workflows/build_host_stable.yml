@@ -15,7 +15,7 @@ on:
 jobs:
   # v33 retry: retrigger build after GitHub macOS runner queue timeout
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Install xcodegen
