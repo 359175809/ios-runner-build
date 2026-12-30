@@ -14,7 +14,7 @@ on:
 
 jobs:
   # v33 retry: retrigger build after GitHub macOS runner queue timeout
-build:
+  build:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
